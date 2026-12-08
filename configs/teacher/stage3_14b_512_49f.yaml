@@ -1,0 +1,38 @@
+latent_cache_dir: data/latents/512.latents.49f
+cache_start_pair: 0
+cache_end_pair: -1
+num_val: 100
+max_latent_frames: 13
+
+model_paths: '[["models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00001-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00002-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00003-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00004-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00005-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00006-of-00006.safetensors"], "models/Wan-AI/Wan2.1-T2V-14B/models_t5_umt5-xxl-enc-bf16.pth", "models/Wan-AI/Wan2.1-T2V-14B/Wan2.1_VAE.pth"]'
+offload_models: "models/Wan-AI/Wan2.1-T2V-14B/models_t5_umt5-xxl-enc-bf16.pth"
+tokenizer_path: models/Wan-AI/Wan2.1-T2V-1.3B/google/umt5-xxl
+
+lora_base_model: dit
+lora_target_modules: "q,k,v,o,ffn.0,ffn.2"
+lora_rank: 64
+
+learning_rate: 0.00005
+warmup_steps: 500
+num_epochs: 1000
+dataset_repeat: 1
+gradient_accumulation_steps: 1
+use_gradient_checkpointing: true
+use_gradient_checkpointing_offload: false
+task: "sft:train"
+
+noise_offset: 500
+num_partial_frames: 1
+num_partial_frames_choices: "1,4"
+
+prompt: "Many small soft glowing colored blobs moving against a pure black background. The blobs come in groups of four; each group has its own saturated color and marks the four corners of a small rigid tetrahedron attached to the surface it is tracking. Every group keeps its color for the entire video. Round soft-edged blobs, no lines, no texture, no extra objects, static camera, high contrast."
+
+output_path: outputs/checkpoints/1019.pp2final.512.49f.cond1or13.lora64.14b.from29f_110k
+visualizations_dir: outputs/vis/1019.pp2final.512.49f.cond1or13.lora64.14b.from29f_110k
+visualization_steps: 1000
+save_checkpoint_steps: 1000
+keep_last_training_states: 2
+num_vis_samples: 4
+remove_prefix_in_ckpt: "pipe.dit."
+
+cfg_uncond_prob: 0.0

@@ -1,0 +1,38 @@
+latent_cache_dir: data/latents/latents_pairs_face_v2_5pt
+cache_start_pair: 0
+cache_end_pair: -1
+num_val: 0
+max_latent_frames: 13
+
+model_paths: '[["models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00001-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00002-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00003-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00004-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00005-of-00006.safetensors", "models/Wan-AI/Wan2.1-T2V-14B/diffusion_pytorch_model-00006-of-00006.safetensors"], "models/Wan-AI/Wan2.1-T2V-14B/models_t5_umt5-xxl-enc-bf16.pth", "models/Wan-AI/Wan2.1-T2V-14B/Wan2.1_VAE.pth"]'
+offload_models: "models/Wan-AI/Wan2.1-T2V-14B/models_t5_umt5-xxl-enc-bf16.pth"
+tokenizer_path: models/Wan-AI/Wan2.1-T2V-1.3B/google/umt5-xxl
+
+lora_base_model: dit
+lora_target_modules: "q,k,v,o,ffn.0,ffn.2"
+lora_rank: 64
+
+learning_rate: 0.00005
+warmup_steps: 0
+num_epochs: 1150
+dataset_repeat: 1
+gradient_accumulation_steps: 1
+use_gradient_checkpointing: true
+use_gradient_checkpointing_offload: false
+task: "sft:train"
+
+noise_offset: 500
+num_partial_frames: 1
+num_partial_frames_choices: "1"
+
+prompt: "Five groups of small soft glowing colored blobs on a pure black background, tracking the eyebrows, the cheeks and the lips of a human face: one group on the right eyebrow, one on the left eyebrow, one on the right cheek, one on the left cheek and one on the lips. Each group of four blobs has its own saturated color and marks the four corners of a small rigid tetrahedron attached to that facial feature, moving rigidly with it as the head moves. Every group keeps its color for the entire video. Round soft-edged blobs, no lines, no texture, no extra objects, high contrast."
+
+output_path: outputs/checkpoints/teacher14b_face100v2_5pt_q1_lr5e-5
+visualizations_dir: outputs/vis/teacher14b_face100v2_5pt_q1_lr5e-5
+visualization_steps: 500
+save_checkpoint_steps: 250
+keep_last_training_states: 1
+num_vis_samples: 4
+remove_prefix_in_ckpt: "pipe.dit."
+
+cfg_uncond_prob: 0.0

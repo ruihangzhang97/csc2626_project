@@ -1,0 +1,6 @@
+model_paths: '["models/Wan-AI/Wan2.1-T2V-1.3B/diffusion_pytorch_model.safetensors", "models/Wan-AI/Wan2.1-T2V-1.3B/models_t5_umt5-xxl-enc-bf16.pth", "models/Wan-AI/Wan2.1-T2V-1.3B/Wan2.1_VAE.pth"]'
+tokenizer_path: models/Wan-AI/Wan2.1-T2V-1.3B/google/umt5-xxl
+max_latent_frames: 13
+noise_offset: 500
+num_partial_frames: 1
+prompt: "Many small soft glowing colored blobs moving against a pure black background. The blobs come in groups of four; each group has its own saturated color and marks the four corners of a small rigid tetrahedron attached to the surface it is tracking. Every group keeps its color for the entire video. Round soft-edged blobs, no lines, no texture, no extra objects, static camera, high contrast."

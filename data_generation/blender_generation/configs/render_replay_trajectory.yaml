@@ -1,0 +1,39 @@
+trajectory_json: <rendered experiment>/000000/0000.meta.json
+
+source_object_index: 0
+
+use_trajectory_camera: true
+
+use_trajectory_lighting: true
+
+base_path: data/toy_objects/soccer_ball/
+
+num_frames: 64
+resolution: [512, 512]
+spp: 64
+use_denoise: OPTIX
+transparent_bg: true
+dump_alpha: true
+dump_blend: true
+dump_complete: false
+
+placement_plane: data/plane_basic
+placement_plane_textures: data/textures
+placement_plane_offset: [0, 0, -0.5]
+placement_plane_scale: 10
+
+video_mode: replay_trajectory
+num_rendering: 1
+
+glbs_per_scene: 1
+glbs_scale_range: [0.6, 0.8]
+glbs_rescale: true
+shapes_per_scene: 0
+
+envlight: data/envmaps
+random_env_rotation: true
+random_env_flip: true
+random_env_scale: [0.7, 1.4]
+
+export_object_motion: true
+export_motion_skip_plane: true
