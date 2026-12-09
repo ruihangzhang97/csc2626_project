@@ -24,7 +24,6 @@ bash scripts/download_models.sh --with-14b   # also Wan2.1-T2V-14B (~70 GB, only
 
 `env/requirements.txt` lists the pinned packages. `env/requirements_full_freeze.txt` is the full environment we
 used (Python 3.10, PyTorch 2.11, CUDA 13), but any recent CUDA build of PyTorch should work.
-`render_axes3d_3panel.py` additionally needs `pyrender` and EGL.
 
 Run all commands from the repository root.
 
@@ -59,13 +58,6 @@ The output folder contains:
 Translations are relative, in units of each point's first-frame depth. To get metric units, multiply by a known
 depth from a depth sensor or a monocular estimate. Unless intrinsics are given, the camera is assumed to have a
 45° field of view.
-
-Optional post-processing:
-
-```bash
-python proxyposepro/smooth_tracks.py outputs/my_video outputs/my_video_smooth             # temporal smoothing
-python proxyposepro/render_axes3d_3panel.py outputs/my_video_smooth outputs/my_video_3d.mp4  # shaded 3D axes
-```
 
 To run the 14B teacher on a clip instead:
 
@@ -167,7 +159,6 @@ object poses in `meta/`, `prompt_meta.json` and `frame_meta.json`. The evaluated
 | `distillation/` | DMD and consistency distillation |
 | `evaluation/` | benchmark loaders, metrics and window lists |
 | `data_generation/` | Blender scene rendering and proxy video rendering |
-| `inference/visualization.py` | pyrender axes renderer |
 | `configs/` | teacher stages, student, evaluation, post-training |
 | `scripts/` | shell entry points for each stage |
 | `env/` | conda environment and requirements |
@@ -186,8 +177,7 @@ Main scripts in `proxyposepro/`:
 | `eval_student.py`, `eval_benchmark_multitetra.py` | benchmark inference |
 | `train_gt.py` | post-training on ground-truth proxies |
 | `teacher_infer_qfree.py`, `track_qfree.py` | automatic tracking |
-| `render_axes_vis.py`, `render_axes3d_3panel.py` | visualisation |
-| `smooth_tracks.py`, `trim_tracks.py` | track post-processing |
+| `render_axes_vis.py` | visualisation |
 
 To keep weights, data or results elsewhere, set `PP_MODELS`, `PP_TRAIN_DATA`, `PP_OUT` and `PP_BENCH`.
 `env/paths.env.example` shows an example. Paths in `configs/*.yaml` are relative to the repository root.
