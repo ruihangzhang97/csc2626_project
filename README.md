@@ -1,4 +1,4 @@
-# ProxyPosePro
+# ProxyPose++
 
 Multi-point 6-DoF tracking with video diffusion models.
 
