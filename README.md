@@ -1,124 +1,199 @@
-# ProxyPosePro: Multi-Point 6-DoF Tracking with Video Models
+# ProxyPosePro
 
-Code for training and running ProxyPosePro. Given a video and a few tracked points in its first frame, a video
-diffusion model (Wan2.1) generates a *proxy video* in which every point is drawn as a small coloured tetrahedron
-(four soft markers) that follows the local rigid motion of the surface. A geometric tracker then fits each
-tetrahedron in every frame to recover the point's full 6-DoF pose. A 14B teacher is distilled into a 1.3B student
-that runs at about 9 FPS on long videos, processed in overlapping 49-frame chunks.
+Multi-point 6-DoF tracking with video diffusion models.
 
-This folder is a self-contained copy of the research code. Only import paths and machine-specific file paths were
-changed; the model, training and tracking code are as used for the paper.
+Given a video and a set of points in the first frame, ProxyPosePro returns a rotation and translation for every
+point in every frame. It works in two steps:
 
-## Layout
+1. **Proxy generation.** A fine-tuned Wan2.1 video model generates a *proxy video* in which each point is drawn as
+   a small coloured tetrahedron that moves rigidly with the surface around it.
+2. **Pose fitting.** A tracker detects the four markers of each tetrahedron in every frame and solves for its pose
+   with Hungarian matching and robust PnP.
 
-```
-proxyposepro/                 all ProxyPosePro scripts (flat; each starts with `import _setup_path`)
-  train_partial_noise.py        teacher / student LoRA training (YAML config, flags override config keys)
-  distill_multitetra.py         DMD distillation of the 14B teacher into the 1.3B student
-  preprocess_encode_multitetra_latents.py   (rgb, proxy) video pairs -> VAE latent pairs for training
-  infer_multitetra.py           teacher inference on a clip (50-step sampler) + tetrahedron fitting
-  fast_chunked.py               real-time student inference on long videos (49-frame chunks, 13-frame overlap)
-  chunked_multitetra.py, chunked_student.py   reference (slower) chunked inference used by fast_chunked.py
-  fit_tetra_poses.py, fit_fast.py             marker detection + robust PnP tracker (fit_fast = analytic Jacobian)
-  eval_benchmark_multitetra.py  HO3D / YCBInEOAT evaluation with the teacher
-  eval_student.py               the same with the distilled student
-  train_gt.py                   post-training of the student on ground-truth proxies
-  teacher_infer_qfree.py, track_qfree.py      automatic (query-free) tracking: generate, then locate and track landmarks
-  render_axes_vis.py            input | proxy | 6-DoF axes video from a tracking run
-  render_axes3d_3panel.py       the same with shaded 3D axes (pyrender, needs EGL)
-  smooth_tracks.py, trim_tracks.py            temporal pose smoothing; keep N frames / drop points
-diffsynth/                    Wan2.1 trainer library (DiffSynth fork with 4D RoPE and two-stream token concatenation)
-distillation/                 DMD / consistency distillation trainers used by distill_multitetra.py
-inference/visualization.py    pyrender axes renderer
-evaluation/                   benchmark loaders and metrics (ATE, ARE, RPE-t, RPE-r, 2D)
-data_generation/              Blender scene rendering (blender_generation/) and tetrahedron proxy rendering (proxy_generation/)
-configs/                      teacher stages, student fine-tuning + DMD, evaluation, post-training
-scripts/                      one shell script per stage (below)
-env/                          environment files
-models/ data/ outputs/        default locations for weights, data and results (override with env/paths.env)
-pp_paths.py                   resolves those locations
-```
+We train a 14B teacher, then distill it into a 1.3B student with a 4-step sampler. Long videos are processed in
+49-frame chunks with a 13-frame overlap.
 
-## Setup
+## Installation
 
 ```bash
-bash env/setup_env.sh && conda activate proxyposepro      # Python 3.10 + requirements.txt
-bash scripts/download_models.sh [--with-14b]              # Wan2.1-T2V-1.3B (and 14B) into models/Wan-AI/
+conda env create -f env/environment.yml
+conda activate proxyposepro
+bash scripts/download_models.sh              # Wan2.1-T2V-1.3B  (~17 GB)
+bash scripts/download_models.sh --with-14b   # also Wan2.1-T2V-14B (~70 GB, only for the teacher)
 ```
-`env/requirements.txt` lists the main packages; `env/requirements_full_freeze.txt` is the exact environment used
-for the paper (PyTorch 2.11, CUDA 13). Any recent CUDA build of PyTorch works. All commands are run from this folder.
-GPU memory: student inference ~40 GB; 14B teacher inference and training need 80-96 GB GPUs (8 GPUs for training).
 
-## 1. Training data
+`env/requirements.txt` lists the pinned packages. `env/requirements_full_freeze.txt` is the full environment we
+used (Python 3.10, PyTorch 2.11, CUDA 13), but any recent CUDA build of PyTorch should work.
+`render_axes3d_3panel.py` additionally needs `pyrender` and EGL.
 
-Paired videos are rendered in Blender from Objaverse assets: a source video (`rgb.mp4`) and a proxy video
-(`proxy.mp4`) with one tetrahedron per tracked point following its ground-truth 6-DoF trajectory.
-Scenes are composed and simulated with `data_generation/blender_generation/blender_datagen_compose.py` (configs in
-`configs/`, physics notes in `physics/README.md`; needs `bpy`, see its `requirements.txt`), and the tetrahedron proxy
-videos and dataset manifest are built with `data_generation/proxy_generation/build_multi_tetra_dataset.py`
-(`run_build_multi_tetra.sh` shows the call). Then encode the pairs:
+Run all commands from the repository root.
+
+| Task | GPU memory |
+|---|---|
+| Student inference | ~40 GB |
+| Teacher inference | 80 GB |
+| Teacher and student training | 8 × 80 GB |
+
+## Quick start: track points in a video
 
 ```bash
-bash scripts/encode_latents.sh data/generated data/latents/512.latents.49f 512 49    # 512 px, 49 frames
-bash scripts/encode_latents.sh data/generated data/latents/pp2_latents 256 25        # 256 px, 25 frames (stage 1)
+bash scripts/track_video.sh <student.safetensors> video.mp4 "220,300;260,310" outputs/my_video
 ```
 
-## 2. Teacher (Wan2.1-T2V-14B, LoRA rank 64)
+The points are pixel coordinates `x,y` separated by `;`, given in the 512×512 square centre crop of the first frame.
+Extra flags are passed to `proxyposepro/fast_chunked.py`:
+
+| Flag | Meaning |
+|---|---|
+| `--start_frame`, `--end_frame` | frame range to track |
+| `--crop_x0`, `--crop_w` | use a different square crop |
+
+The output folder contains:
+
+| File | Contents |
+|---|---|
+| `tracks.json` | per point and frame: rotation `R`, translation `t`, and a validity flag `ok` |
+| `visualization_axes.mp4` | input, proxy and 6-DoF axes side by side |
+| `result.json` | timing |
+
+Translations are relative, in units of each point's first-frame depth. To get metric units, multiply by a known
+depth from a depth sensor or a monocular estimate. Unless intrinsics are given, the camera is assumed to have a
+45° field of view.
+
+Optional post-processing:
 
 ```bash
-NGPU=8 bash scripts/train_teacher.sh 1                                       # 256 px, 25 frames
-NGPU=8 bash scripts/train_teacher.sh 2 outputs/checkpoints/<stage1>/checkpoints/step_100000.safetensors   # 512 px, 29 frames
-NGPU=8 bash scripts/train_teacher.sh 3 outputs/checkpoints/<stage2>/checkpoints/step_110000.safetensors   # 512 px, 49 frames
+python proxyposepro/smooth_tracks.py outputs/my_video outputs/my_video_smooth             # temporal smoothing
+python proxyposepro/render_axes3d_3panel.py outputs/my_video_smooth outputs/my_video_3d.mp4  # shaded 3D axes
 ```
-Each step randomly conditions on the first proxy frame or the first 13 (the latter matches later chunks of a long
-video). Training state is saved every 1000 steps; pass `--resume_from <state>` to continue.
 
-## 3. Student (Wan2.1-T2V-1.3B) and distillation
+To run the 14B teacher on a clip instead:
 
 ```bash
-NGPU=8 bash scripts/train_student.sh finetune      # LoRA fine-tuning of the 1.3B model on the same data
-NGPU=8 bash scripts/train_student.sh dmd           # DMD distillation from the stage-3 teacher (set paths in the config)
+python proxyposepro/infer_multitetra.py --config configs/teacher/stage3_14b_512_49f.yaml \
+    --lora <teacher.safetensors> --video video.mp4 --queries "220,300;260,310" --res 512 --out_dir outputs/teacher
 ```
-The result is `outputs/checkpoints/<run>/student_step_N.safetensors`, a full 1.3B DiT used with a 4-step sampler.
 
-## 4. Tracking a video
+## Training
+
+### 1. Data
+
+Training pairs are rendered in Blender from Objaverse assets. Each pair is an RGB video (`rgb.mp4`) and a proxy
+video (`proxy.mp4`) that shows one tetrahedron per point following its ground-truth trajectory.
+
+- `data_generation/blender_generation/blender_datagen_compose.py` composes and simulates the scenes. It needs `bpy`.
+- `data_generation/proxy_generation/build_multi_tetra_dataset.py` renders the proxy videos and writes the manifest.
+
+Then encode the pairs into VAE latents:
 
 ```bash
-bash scripts/track_video.sh models/checkpoints/student_step_7000.safetensors my_video.mp4 "220,300;260,310" outputs/my_video
+bash scripts/encode_latents.sh data/generated data/latents/pp2_latents       256 25   # stage 1
+bash scripts/encode_latents.sh data/generated data/latents/512.latents.49f   512 49   # stages 2-3, student
 ```
-Query pixels are given in 512x512 coordinates of the square centre crop of the first frame (`--crop_x0`/`--crop_w`
-pick another crop, `--start_frame`/`--end_frame` a range). Outputs: `tracks.json` (per point and frame: rotation `R`,
-translation `t` in units of the point's first-frame depth, `ok`), `result.json` (timings) and
-`visualization_axes.mp4`. Optional post-processing: `smooth_tracks.py` (temporal smoothing) and
-`render_axes3d_3panel.py` (shaded 3D axes).
-The 14B teacher: `python proxyposepro/infer_multitetra.py --config configs/teacher/stage3_14b_512_49f.yaml --lora <ckpt> --video ... --queries ... --res 512 --out_dir ...`.
 
-## 5. Evaluation (HO3D, YCBInEOAT)
+Add `--task_id i --num_tasks N` to split the encoding across GPUs.
+
+### 2. Teacher (Wan2.1-T2V-14B, LoRA rank 64)
+
+Train in three stages. Each stage starts from the previous stage's checkpoint.
 
 ```bash
-bash scripts/eval_benchmark.sh student models/checkpoints/student_step_7000.safetensors ho3d <benchmark_dir> outputs/eval/ho3d_student
-bash scripts/eval_benchmark.sh teacher <stage3 step_N.safetensors>                     ho3d <benchmark_dir> outputs/eval/ho3d_teacher
+NGPU=8 bash scripts/train_teacher.sh 1                                   # 256 px, 25 frames
+NGPU=8 bash scripts/train_teacher.sh 2 <stage-1 step_N.safetensors>      # 512 px, 29 frames
+NGPU=8 bash scripts/train_teacher.sh 3 <stage-2 step_N.safetensors>      # 512 px, 49 frames
 ```
-The benchmark folder uses the uniform format read by `evaluation/dataset.py` (one folder per sequence with color
-frames, per-frame `meta/` object poses, `prompt_meta.json`, `frame_meta.json`); `evaluation/benchmarks/*/w1_f49.json`
-select the 49-frame windows. Four points per video are sampled from the object mask. Predictions are anchored to the
-first-frame ground-truth pose and translations are scaled by the ground-truth first-frame depth at each point.
 
-## 6. Task-specific post-training (hands, faces) and automatic tracking
+At each training step, the model is conditioned on either the first proxy frame or the first 13 frames. The
+13-frame case matches how later chunks of a long video are generated. Checkpoints are written to
+`outputs/checkpoints/<run>/checkpoints/`. To resume a run, pass `--resume_from <checkpoint>`.
+
+### 3. Student (Wan2.1-T2V-1.3B)
 
 ```bash
-NGPU=1 bash scripts/posttrain.sh hands_query     outputs/checkpoints/<stage3>/checkpoints/step_112000.safetensors
-NGPU=1 bash scripts/posttrain.sh hands_automatic outputs/checkpoints/<stage3>/checkpoints/step_112000.safetensors
-NGPU=1 bash scripts/posttrain.sh faces_automatic outputs/checkpoints/<stage3>/checkpoints/step_112000.safetensors
+NGPU=8 bash scripts/train_student.sh finetune   # LoRA fine-tuning, 256 px, 25 frames
+NGPU=8 bash scripts/train_student.sh dmd        # DMD distillation from the teacher, 512 px, 49 frames
 ```
-Each landmark (fingertips, wrist; face regions) has a fixed colour. The automatic variants are trained with the first
-proxy frame fully noised, so they need no query points: `teacher_infer_qfree.py` generates the proxy video and
-`track_qfree.py` finds each landmark colour in the frame where it is most visible and tracks it in both directions.
 
-## Notes
+Before running `dmd`, set these in `configs/student/dmd_1.3b_512_49f.yaml`:
 
-- Locations default to `models/`, `data/`, `outputs/` in this folder; set `PP_MODELS`, `PP_TRAIN_DATA`, `PP_OUT`,
-  `PP_BENCH` (see `env/paths.env.example`) to use other folders. Paths inside `configs/*.yaml` are relative to this folder.
-- Unless camera intrinsics are given, a 45° field of view is assumed. Translations are defined up to each point's
-  first-frame depth; multiply by a known depth (sensor or monocular estimate) to get metric units.
-- `diffsynth/` is a modified copy of DiffSynth-Studio (Apache 2.0, see its LICENSE). Wan2.1 weights are under their own license.
+| Key | Value |
+|---|---|
+| `teacher_lora` | the stage-3 teacher checkpoint |
+| `student_lora` | the fine-tuned student checkpoint |
+| `student_init` | a DMD checkpoint to continue from; delete the line to start fresh |
+
+The result is `student_step_N.safetensors`, which is used by `track_video.sh`.
+
+### 4. Post-training for hands and faces (optional)
+
+These runs start from the stage-3 teacher:
+
+```bash
+NGPU=1 bash scripts/posttrain.sh hands_query     <stage-3 checkpoint>
+NGPU=1 bash scripts/posttrain.sh hands_automatic <stage-3 checkpoint>
+NGPU=1 bash scripts/posttrain.sh faces_query     <stage-3 checkpoint>
+NGPU=1 bash scripts/posttrain.sh faces_automatic <stage-3 checkpoint>
+```
+
+- **Query models.** Every landmark (fingertips and wrist, or face regions) has a fixed colour.
+- **Automatic models.** These are trained with the first proxy frame fully noised, so they need no input points.
+  Run them with `teacher_infer_qfree.py`, which generates the proxy video, followed by `track_qfree.py`, which
+  finds and tracks each landmark.
+
+## Evaluation (HO3D, YCBInEOAT)
+
+```bash
+bash scripts/eval_benchmark.sh student <student.safetensors> ho3d      <benchmark_dir> outputs/eval/ho3d_student
+bash scripts/eval_benchmark.sh teacher <teacher.safetensors> ycbineoat <benchmark_dir> outputs/eval/ycb_teacher
+```
+
+**Benchmark format.** `evaluation/dataset.py` reads one folder per sequence, containing colour frames, per-frame
+object poses in `meta/`, `prompt_meta.json` and `frame_meta.json`. The evaluated 49-frame windows are listed in
+`evaluation/benchmarks/<benchmark>/w1_f49.json`.
+
+**Protocol.**
+- Four points are sampled from the object mask in each video.
+- Predictions are anchored to the ground-truth pose in the first frame.
+- Translations are scaled by the ground-truth depth at each point in the first frame.
+
+**Metrics.** ATE, ARE, RPE-t, RPE-r and 2D error, averaged over points and videos.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `proxyposepro/` | training, inference, tracking and evaluation scripts |
+| `diffsynth/` | Wan2.1 model and trainer, modified from DiffSynth-Studio |
+| `distillation/` | DMD and consistency distillation |
+| `evaluation/` | benchmark loaders, metrics and window lists |
+| `data_generation/` | Blender scene rendering and proxy video rendering |
+| `inference/visualization.py` | pyrender axes renderer |
+| `configs/` | teacher stages, student, evaluation, post-training |
+| `scripts/` | shell entry points for each stage |
+| `env/` | conda environment and requirements |
+| `models/`, `data/`, `outputs/` | default locations for weights, data and results |
+
+Main scripts in `proxyposepro/`:
+
+| Script | Purpose |
+|---|---|
+| `train_partial_noise.py` | LoRA training of the teacher and student |
+| `distill_multitetra.py` | DMD distillation |
+| `preprocess_encode_multitetra_latents.py` | video pairs to latents |
+| `fast_chunked.py` | student inference on long videos |
+| `infer_multitetra.py` | teacher inference |
+| `fit_tetra_poses.py`, `fit_fast.py` | marker detection and pose fitting |
+| `eval_student.py`, `eval_benchmark_multitetra.py` | benchmark inference |
+| `train_gt.py` | post-training on ground-truth proxies |
+| `teacher_infer_qfree.py`, `track_qfree.py` | automatic tracking |
+| `render_axes_vis.py`, `render_axes3d_3panel.py` | visualisation |
+| `smooth_tracks.py`, `trim_tracks.py` | track post-processing |
+
+To keep weights, data or results elsewhere, set `PP_MODELS`, `PP_TRAIN_DATA`, `PP_OUT` and `PP_BENCH`.
+`env/paths.env.example` shows an example. Paths in `configs/*.yaml` are relative to the repository root.
+
+## Acknowledgements
+
+`diffsynth/` is a modified copy of [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)
+(Apache 2.0, see `diffsynth/LICENSE`). The base models are
+[Wan2.1](https://github.com/Wan-Video/Wan2.1), which are distributed under their own license.
