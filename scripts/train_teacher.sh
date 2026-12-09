@@ -9,4 +9,4 @@ case $STAGE in
 esac
 EXTRA=(); [ -n "$INIT" ] && EXTRA=(--resume_from "$INIT")   # a bare step_N.safetensors starts a new stage at step N
 python -m accelerate.commands.launch --num_processes "${NGPU:-1}" --mixed_precision no \
-    proxyposepro/train_partial_noise.py --config "$CFG" "${EXTRA[@]}" "${@:3}"
+    proxypose++/train_partial_noise.py --config "$CFG" "${EXTRA[@]}" "${@:3}"

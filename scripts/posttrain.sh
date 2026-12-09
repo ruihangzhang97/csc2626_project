@@ -8,4 +8,4 @@ case $1 in
   *) echo "task: hands_query | hands_automatic | faces_query | faces_automatic"; exit 1 ;;
 esac
 python -m accelerate.commands.launch --num_processes "${NGPU:-1}" --mixed_precision no \
-    proxyposepro/train_partial_noise.py --config "$CFG" --resume_from "$2" "${@:3}"
+    proxypose++/train_partial_noise.py --config "$CFG" --resume_from "$2" "${@:3}"

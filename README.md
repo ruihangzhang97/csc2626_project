@@ -2,7 +2,7 @@
 
 Multi-point 6-DoF tracking with video diffusion models.
 
-Given a video and a set of points in the first frame, ProxyPosePro returns a rotation and translation for every
+Given a video and a set of points in the first frame, ProxyPose++ returns a rotation and translation for every
 point in every frame. It works in two steps:
 
 1. **Proxy generation.** A fine-tuned Wan2.1 video model generates a *proxy video* in which each point is drawn as
@@ -17,7 +17,7 @@ We train a 14B teacher, then distill it into a 1.3B student with a 4-step sample
 
 ```bash
 conda env create -f env/environment.yml
-conda activate proxyposepro
+conda activate proxypose++
 bash scripts/download_models.sh              # Wan2.1-T2V-1.3B  (~17 GB)
 bash scripts/download_models.sh --with-14b   # also Wan2.1-T2V-14B (~70 GB, only for the teacher)
 ```
@@ -40,7 +40,7 @@ bash scripts/track_video.sh <student.safetensors> video.mp4 "220,300;260,310" ou
 ```
 
 The points are pixel coordinates `x,y` separated by `;`, given in the 512×512 square centre crop of the first frame.
-Extra flags are passed to `proxyposepro/fast_chunked.py`:
+Extra flags are passed to `proxypose++/fast_chunked.py`:
 
 | Flag | Meaning |
 |---|---|
@@ -62,7 +62,7 @@ depth from a depth sensor or a monocular estimate. Unless intrinsics are given, 
 To run the 14B teacher on a clip instead:
 
 ```bash
-python proxyposepro/infer_multitetra.py --config configs/teacher/stage3_14b_512_49f.yaml \
+python proxypose++/infer_multitetra.py --config configs/teacher/stage3_14b_512_49f.yaml \
     --lora <teacher.safetensors> --video video.mp4 --queries "220,300;260,310" --res 512 --out_dir outputs/teacher
 ```
 
@@ -154,7 +154,7 @@ object poses in `meta/`, `prompt_meta.json` and `frame_meta.json`. The evaluated
 
 | Path | Contents |
 |---|---|
-| `proxyposepro/` | training, inference, tracking and evaluation scripts |
+| `proxypose++/` | training, inference, tracking and evaluation scripts |
 | `diffsynth/` | Wan2.1 model and trainer, modified from DiffSynth-Studio |
 | `distillation/` | DMD and consistency distillation |
 | `evaluation/` | benchmark loaders, metrics and window lists |
@@ -164,7 +164,7 @@ object poses in `meta/`, `prompt_meta.json` and `frame_meta.json`. The evaluated
 | `env/` | conda environment and requirements |
 | `models/`, `data/`, `outputs/` | default locations for weights, data and results |
 
-Main scripts in `proxyposepro/`:
+Main scripts in `proxypose++/`:
 
 | Script | Purpose |
 |---|---|
@@ -181,9 +181,3 @@ Main scripts in `proxyposepro/`:
 
 To keep weights, data or results elsewhere, set `PP_MODELS`, `PP_TRAIN_DATA`, `PP_OUT` and `PP_BENCH`.
 `env/paths.env.example` shows an example. Paths in `configs/*.yaml` are relative to the repository root.
-
-## Acknowledgements
-
-`diffsynth/` is a modified copy of [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)
-(Apache 2.0, see `diffsynth/LICENSE`). The base models are
-[Wan2.1](https://github.com/Wan-Video/Wan2.1), which are distributed under their own license.

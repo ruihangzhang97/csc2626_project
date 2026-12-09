@@ -1,4 +1,4 @@
-name: proxyposepro
+name: proxypose++
 channels:
   - conda-forge
 dependencies:
